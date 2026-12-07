@@ -15,6 +15,7 @@
   - `create_shipment`: Disk B shipment generation (`POST /rest/v1/shipments/shipment`), routing calculation, and optional parcel label printing (PDF/ZPL Base64).
   - `delete_shipment`: Shipment cancellation (`PUT /rest/v1/shipments/delete`) before management by the BRT departure depot.
   - `get_tracking_by_parcel_id`: Parcel status tracking (`GET /rest/v1/tracking/parcelID/{parcelID}`) by parcel barcode ID (segnacollo).
+  - `get_tracking_link`: Direct end-user tracking links for the BRT VAS web portal using the unique 12-digit shipment number returned by `create_shipment`.
   - `get_label_bytes`, `get_label_text`, & `save_label`: Label decoding and file export utilities for PDF, ZPL, and 2D digital QR codes.
 - **Dedicated JSON Schemas & Typings**: Full PEP 589 `TypedDict` definitions in [`brt_pz/schemas.py`](brt_pz/schemas.py) matching BRT specifications (`CreateData`, `LabelParameters`, `ActualSender`, `ReturnShipmentConsignee`, `Parcel`, `AdrData`, `DeleteData`, `CreateResult`, `DeleteResult`, `ParcelIDResult`, `TtParcelIdResponse`, `Spedizione`, `ExecutionMessage`, etc.).
 - **Automatic Account Injection**: Injects the BRT API `account` object (`userID`, `password`) into request bodies automatically.
@@ -111,6 +112,47 @@ if track_result:
     print(f"Shipment ID: {bolla['dati_spedizione']['spedizione_id']}")
     print(f"Status: {bolla['dati_spedizione']['descrizione_stato_sped_parte1']}")
 ```
+
+### 5. Generate a Direct Tracking Link
+
+`get_tracking_link` builds a link to the public BRT VAS portal using the unique 12-digit shipment number (`nspediz`) assigned by BRT. BRT composes that number from three `createResponse` fields returned by `create_shipment`:
+
+| Field | Part | Digits |
+| :--- | :--- | :--- |
+| `departureDepot` | Departure branch code | 3 |
+| `seriesNumber` | Client series number | 2 |
+| `parcelNumberFrom` | Progressive parcel number | 7 |
+
+```python
+result = client.create_shipment(shipment_data, is_label_required="1")
+
+if result:
+    response = result["createResponse"]
+
+    # Store these fields with the rest of the shipment data, then build the link
+    url = client.get_tracking_link(
+        parcel_number_from=response["parcelNumberFrom"],
+        series_number=response["seriesNumber"],
+        departure_depot=response["departureDepot"],
+    )
+    # departureDepot=131, seriesNumber=34, parcelNumberFrom="7180006"
+    # -> https://vas.brt.it/vas/sped_det_show.hsm?nspediz=131347180006
+```
+
+Optional parameters:
+
+```python
+url = client.get_tracking_link(
+    parcel_number_from=response["parcelNumberFrom"],
+    series_number=response["seriesNumber"],
+    departure_depot=response["departureDepot"],
+    lang="en",                                  # it, en, fr, de
+    referer="https://www.example.com/orders",   # portal [Ritorno] button
+)
+```
+
+> [!NOTE]
+> This is the unique shipment-level lookup, so it always targets a single shipment and is not limited to the last 2 months. `parcel_number_from`, `series_number`, and `departure_depot` are zero-padded to 7, 2, and 3 digits respectively to form `nspediz`.
 
 ---
 

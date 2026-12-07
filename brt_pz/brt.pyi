@@ -64,6 +64,17 @@ class BrtPZ:
     def get_tracking_by_parcel_id(self, parcel_id: str) -> ParcelIDResult | None:
         """Retrieve tracking information for a shipment parcel."""
 
+    def get_tracking_link(
+        self,
+        parcel_number_from: str,
+        series_number: int,
+        departure_depot: int,
+        *,
+        lang: str | None = ...,
+        referer: str | None = ...,
+    ) -> str:
+        """Build a direct tracking link for a BRT shipment on the VAS web portal."""
+
     @staticmethod
     def get_label_bytes(label: Label | str, *, digital: bool = ...) -> bytes:
         """Decode Base64 label stream to raw bytes."""

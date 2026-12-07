@@ -1,7 +1,7 @@
 """Interactive manual testing playground for BrtPZ.
 
 Allows quick testing of shipment creation, label generation, and cancellation
-with real credentials, organized into 3 separate callable action functions.
+with real credentials, organized into separate callable action functions.
 
 Usage:
 1. Ensure your '.env' contains your BRT credentials:
@@ -236,16 +236,45 @@ def action_delete_shipment(
 
 
 # =============================================================================
-# ACTION 4: TRACK PARCEL
+# ACTION 4: GET TRACKING LINK
+# =============================================================================
+
+def action_get_tracking_link(
+    client: BrtPZ,
+    parcel_number_from: str,
+    series_number: int,
+    departure_depot: int,
+) -> str | None:
+    """Action 4: Build the public BRT tracking link from the create response fields."""
+    print("\n" + "=" * 60)
+    print("ACTION 4: GET TRACKING LINK")
+    print("=" * 60)
+
+    try:
+        link = client.get_tracking_link(
+            parcel_number_from=parcel_number_from,
+            series_number=series_number,
+            departure_depot=departure_depot,
+        )
+    except (TypeError, ValueError) as e:
+        print(f"[-] Could not build tracking link: {e}")
+        return None
+
+    print(f"[+] Tracking link: {link}")
+    return link
+
+
+# =============================================================================
+# ACTION 5: TRACK PARCEL
 # =============================================================================
 
 def action_track_parcel(
     client: BrtPZ,
     parcel_id: str,
 ) -> ParcelIDResult | None:
-    """Action 4: Query tracking information for a parcel ID (GET /tracking/parcelID/{parcelID})."""
+    """Action 5: Query tracking information for a parcel ID (GET /tracking/parcelID/{parcelID})."""
     print("\n" + "=" * 60)
-    print(f"ACTION 4: TRACK PARCEL ({parcel_id})")
+    print(f"ACTION 5: TRACK PARCEL ({parcel_id})")
     print("=" * 60)
     print(f"[*] Sending get_tracking_by_parcel_id for parcelID='{parcel_id}'...")
 
@@ -300,43 +329,62 @@ def main() -> None:
     # -------------------------------------------------------------
     # Action 1: Create Shipment
     # -------------------------------------------------------------
-    create_result = action_create_shipment(
-        client=client,
-        numeric_ref=sample_ref,
-        alphanumeric_ref=alpha_ref,
-        output_type="ZPL",
-    )
+    # create_result = action_create_shipment(
+    #     client=client,
+    #     numeric_ref=sample_ref,
+    #     alphanumeric_ref=alpha_ref,
+    #     output_type="ZPL",
+    # )
 
     # -------------------------------------------------------------
     # Action 2: Save Label (shares client, create_result, numeric_ref)
     # -------------------------------------------------------------
-    if create_result:
-        action_save_label(
-            client=client,
-            create_result=create_result,
-            numeric_ref=sample_ref,
-            ext="zpl",
-        )
+    # if create_result:
+    #     action_save_label(
+    #         client=client,
+    #         create_result=create_result,
+    #         numeric_ref=sample_ref,
+    #         ext="zpl",
+    #     )
 
     # -------------------------------------------------------------
-    # Action 3: Track Parcel
+    # Action 4: Get Tracking Link
+    # -------------------------------------------------------------
+    # From a create_result:
+    # create_resp = create_result["createResponse"]
+    # action_get_tracking_link(
+    #     client=client,
+    #     parcel_number_from=create_resp["parcelNumberFrom"],
+    #     series_number=create_resp["seriesNumber"],
+    #     departure_depot=create_resp["departureDepot"],
+    # )
+
+    action_get_tracking_link(
+        client=client,
+        parcel_number_from="7180006",
+        series_number=34,
+        departure_depot=131,
+    )
+
+    # -------------------------------------------------------------
+    # Action 5: Track Parcel
     # -------------------------------------------------------------
     # Extract parcelID (segnacollo) from create_result:
-    parcel_id: str | None = None
-    if create_result:
-        create_resp = create_result.get("createResponse", {})
-        labels = create_resp.get("labels", {}).get("label", [])
-        if labels and labels[0].get("trackingByParcelID"):
-            parcel_id = str(labels[0]["trackingByParcelID"])
+    # parcel_id: str | None = None
+    # if create_result:
+    #     create_resp = create_result.get("createResponse", {})
+    #     labels = create_resp.get("labels", {}).get("label", [])
+    #     if labels and labels[0].get("trackingByParcelID"):
+    #         parcel_id = str(labels[0]["trackingByParcelID"])
 
-    if parcel_id:
-        action_track_parcel(
-            client=client,
-            parcel_id=parcel_id,
-        )
+    # if parcel_id:
+    #     action_track_parcel(
+    #         client=client,
+    #         parcel_id=parcel_id,
+    #     )
 
     # -------------------------------------------------------------
-    # Action 4: Delete Shipment (shares client, numeric_ref, alphanumeric_ref)
+    # Action 3: Delete Shipment (shares client, numeric_ref, alphanumeric_ref)
     # -------------------------------------------------------------
     # Note: BRT documentation advises waiting ~5 minutes after creation
     # before requesting cancellation. Uncomment when ready to test:

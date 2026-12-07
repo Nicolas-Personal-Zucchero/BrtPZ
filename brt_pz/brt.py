@@ -4,6 +4,7 @@ import base64
 import logging
 from pathlib import Path
 from typing import Any, ClassVar
+from urllib.parse import urlencode
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -26,6 +27,9 @@ class BrtPZ:
     """Python client library for BRT (Bartolini) REST API Shipments (v1)."""
 
     _BASE_URL: ClassVar[str] = "https://api.brt.it/rest/v1"
+    _VAS_BASE_URL: ClassVar[str] = "https://vas.brt.it/vas"
+    _VAS_DETAIL_ENDPOINT: ClassVar[str] = "sped_det_show.hsm"
+    _VAS_LANGUAGES: ClassVar[frozenset[str]] = frozenset({"it", "en", "fr", "de"})
 
     def __init__(
         self,
@@ -410,7 +414,121 @@ class BrtPZ:
         return result
 
     # =========================================================================
-    # 4. LABEL UTILITIES
+    # 4. TRACKING LINK GENERATION (BRT VAS WEB PORTAL)
+    # =========================================================================
+
+    @staticmethod
+    def _build_shipment_number(
+        parcel_number_from: str,
+        series_number: int,
+        departure_depot: int,
+    ) -> str:
+        """Compose the 12-digit BRT shipment number (``nspediz``)."""
+        if not isinstance(parcel_number_from, str):
+            raise TypeError(
+                "'parcel_number_from' must be a str, got "
+                f"{type(parcel_number_from).__name__}."
+            )
+
+        progressive = parcel_number_from.strip()
+        if not progressive:
+            raise ValueError("'parcel_number_from' must not be empty.")
+        if not progressive.isdigit():
+            raise ValueError(
+                "'parcel_number_from' must contain only digits, got "
+                f"{parcel_number_from!r}."
+            )
+        if len(progressive) > 7:
+            raise ValueError(
+                "'parcel_number_from' must be at most 7 digits, got "
+                f"{len(progressive)}."
+            )
+
+        if isinstance(series_number, bool) or not isinstance(series_number, int):
+            raise TypeError(
+                "'series_number' must be an int, got "
+                f"{type(series_number).__name__}."
+            )
+        if not 0 <= series_number <= 99:
+            raise ValueError(
+                f"'series_number' must be between 0 and 99, got {series_number}."
+            )
+
+        if isinstance(departure_depot, bool) or not isinstance(departure_depot, int):
+            raise TypeError(
+                "'departure_depot' must be an int, got "
+                f"{type(departure_depot).__name__}."
+            )
+        if not 0 <= departure_depot <= 999:
+            raise ValueError(
+                f"'departure_depot' must be between 0 and 999, got {departure_depot}."
+            )
+
+        return f"{departure_depot:03d}{series_number:02d}{progressive.zfill(7)}"
+
+    def get_tracking_link(
+        self,
+        parcel_number_from: str,
+        series_number: int,
+        departure_depot: int,
+        *,
+        lang: str | None = None,
+        referer: str | None = None,
+    ) -> str:
+        """Build a direct tracking link for a BRT shipment on the VAS web portal.
+
+        This uses the unique 12-digit BRT shipment number (``nspediz``), which is
+        composed of the ``createResponse`` fields returned by ``create_shipment``:
+
+        * ``departureDepot`` - departure branch code, 3 digits
+        * ``seriesNumber`` - client series number, 2 digits
+        * ``parcelNumberFrom`` - progressive parcel number, 7 digits
+
+        Unlike sender-reference and customer-parcel searches, this lookup is not
+        limited to shipments from the last 2 months and always targets one shipment.
+
+        :param parcel_number_from: Progressive parcel number
+            (``createResponse.parcelNumberFrom``); zero-padded to 7 digits.
+        :param series_number: Client series number
+            (``createResponse.seriesNumber``); zero-padded to 2 digits.
+        :param departure_depot: Departure branch code
+            (``createResponse.departureDepot``); zero-padded to 3 digits.
+        :param lang: Optional portal language: ``it``, ``en``, ``fr`` or ``de``.
+        :param referer: Optional URL opened when the user clicks the portal's
+            ``[Ritorno]`` (Back) button.
+        :return: Complete tracking URL pointing to the BRT VAS portal.
+        """
+        nspediz = self._build_shipment_number(
+            parcel_number_from=parcel_number_from,
+            series_number=series_number,
+            departure_depot=departure_depot,
+        )
+
+        params: dict[str, str] = {"nspediz": nspediz}
+
+        if lang is not None:
+            if not isinstance(lang, str):
+                raise TypeError(f"'lang' must be a str, got {type(lang).__name__}.")
+            normalized_lang = lang.strip().lower()
+            if normalized_lang not in self._VAS_LANGUAGES:
+                allowed = ", ".join(sorted(self._VAS_LANGUAGES))
+                raise ValueError(f"'lang' must be one of: {allowed}.")
+            params["lang"] = normalized_lang
+
+        if referer is not None:
+            if not isinstance(referer, str):
+                raise TypeError(f"'referer' must be a str, got {type(referer).__name__}.")
+            if not referer.strip():
+                raise ValueError("'referer' must not be empty.")
+            params["referer"] = referer
+
+        return (
+            f"{self._VAS_BASE_URL}/{self._VAS_DETAIL_ENDPOINT}?"
+            f"{urlencode(params)}"
+        )
+
+    # =========================================================================
+    # 5. LABEL UTILITIES
     # =========================================================================
 
     @staticmethod
